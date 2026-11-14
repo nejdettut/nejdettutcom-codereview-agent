@@ -57,12 +57,35 @@ const SEV_LABEL: Record<Severity, string> = {
   low: "Düşük",
 };
 
-const EXAMPLE = `def login(username, password):
+const EXAMPLES: Array<{ label: string; language: LanguageValue; code: string }> = [
+  {
+    label: "Python · SQL Injection",
+    language: "python",
+    code: `def login(username, password):
     query = "SELECT * FROM users WHERE username = '" + username + "' AND password = '" + password + "'"
     result = db.execute(query)
     if result:
         return True
-    return False`;
+    return False`,
+  },
+  {
+    label: "JavaScript · Async hata",
+    language: "javascript",
+    code: `async function fetchUsers() {
+  const res = fetch('/api/users');
+  const data = res.json();
+  return data.users.map(u => u.name);
+}`,
+  },
+  {
+    label: "TypeScript · Null güvenliği",
+    language: "typescript",
+    code: `function getUserEmail(user: { name: string; email?: string }) {
+  const trimmed = user.email.trim();
+  return trimmed.toLowerCase();
+}`,
+  },
+];
 
 function scoreColor(score: number): string {
   if (score >= 85) return "text-emerald-600 dark:text-emerald-400";
@@ -193,14 +216,20 @@ export function CodeReviewApp() {
                   </>
                 )}
               </button>
-              <button
-                type="button"
-                className={BTN_OUTLINE}
-                onClick={() => setCode(EXAMPLE)}
-                disabled={loading}
-              >
-                Örnek kodu yükle
-              </button>
+              {EXAMPLES.map((ex) => (
+                <button
+                  key={ex.label}
+                  type="button"
+                  className={BTN_OUTLINE}
+                  onClick={() => {
+                    setCode(ex.code);
+                    setLanguage(ex.language);
+                  }}
+                  disabled={loading}
+                >
+                  {ex.label}
+                </button>
+              ))}
             </div>
             <p className={cn("text-[11px]", MUTED_TEXT)}>
               Saatte 20 inceleme sınırı var. Kod maksimum 10.000 karakter.
