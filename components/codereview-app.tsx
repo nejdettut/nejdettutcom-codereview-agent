@@ -93,6 +93,11 @@ function scoreColor(score: number): string {
   return "text-red-600 dark:text-red-400";
 }
 
+const SERVER_ERROR =
+  "Sunucu yanıt veremedi (zaman aşımı olabilir). Lütfen tekrar dene.";
+
+const MAX_CODE_LENGTH = 10000;
+
 const BTN_PRIMARY =
   "inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-navy px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-navy/90 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-turquoise focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-turquoise dark:text-brand-navy dark:hover:bg-brand-turquoise/90";
 
@@ -128,15 +133,16 @@ export function CodeReviewApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code, language }),
       });
-      const data = await r.json();
-      if (!r.ok) {
-        setError(data.error ?? "Bilinmeyen hata.");
+      // Timeouts and platform errors come back as HTML, not JSON.
+      const data = await r.json().catch(() => null);
+      if (!r.ok || !data) {
+        setError(data?.error ?? SERVER_ERROR);
       } else {
         setResult(data as ReviewResult);
         setActiveTab("bugs");
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Ağ hatası.");
+    } catch {
+      setError("Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.");
     } finally {
       setLoading(false);
     }
@@ -161,7 +167,7 @@ export function CodeReviewApp() {
   return (
     <div className="grid gap-6 lg:grid-cols-5">
       {/* Input */}
-      <div className="space-y-4 lg:col-span-2">
+      <div className="min-w-0 space-y-4 lg:col-span-2">
         <div className={CARD}>
           <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -201,7 +207,11 @@ export function CodeReviewApp() {
               <button
                 type="button"
                 onClick={run}
-                disabled={loading || code.trim().length < 10}
+                disabled={
+                  loading ||
+                  code.trim().length < 10 ||
+                  code.length > MAX_CODE_LENGTH
+                }
                 className={BTN_PRIMARY}
               >
                 {loading ? (
@@ -231,15 +241,24 @@ export function CodeReviewApp() {
                 </button>
               ))}
             </div>
-            <p className={cn("text-[11px]", MUTED_TEXT)}>
-              Saatte 20 inceleme sınırı var. Kod maksimum 10.000 karakter.
+            <p
+              className={cn(
+                "text-[11px]",
+                code.length > MAX_CODE_LENGTH
+                  ? "font-semibold text-red-600 dark:text-red-400"
+                  : MUTED_TEXT,
+              )}
+            >
+              Saatte 20 inceleme sınırı var. Kod: {code.length.toLocaleString("tr-TR")} /{" "}
+              {MAX_CODE_LENGTH.toLocaleString("tr-TR")} karakter.
+              {code.length > MAX_CODE_LENGTH ? " Lütfen metni kısalt." : ""}
             </p>
           </div>
         </div>
       </div>
 
       {/* Output */}
-      <div className="space-y-4 lg:col-span-3">
+      <div className="min-w-0 space-y-4 lg:col-span-3">
         {error ? (
           <div
             role="alert"
@@ -401,9 +420,9 @@ export function CodeReviewApp() {
               )
             ) : null}
             {activeTab === "refactor" ? (
-              <CodeBlock code={result.refactoredCode} />
+              <CodeBlock key="refactor" code={result.refactoredCode} />
             ) : null}
-            {activeTab === "tests" ? <CodeBlock code={result.tests} /> : null}
+            {activeTab === "tests" ? <CodeBlock key="tests" code={result.tests} /> : null}
           </>
         ) : null}
       </div>
@@ -458,7 +477,32 @@ function EmptyNote({ text }: { text: string }) {
   );
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // The async clipboard API is blocked in some iframes and in-app browsers.
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}
+
 function CodeBlock({ code }: { code: string }) {
+  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+
+  async function copy() {
+    setStatus((await copyText(code)) ? "copied" : "failed");
+    setTimeout(() => setStatus("idle"), 2000);
+  }
+
   return (
     <div className="relative">
       <pre className="max-h-[480px] overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-mono text-[12.5px] leading-relaxed text-slate-900 shadow-inner dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100">
@@ -466,10 +510,15 @@ function CodeBlock({ code }: { code: string }) {
       </pre>
       <button
         type="button"
-        onClick={() => navigator.clipboard.writeText(code)}
+        onClick={copy}
+        aria-live="polite"
         className="absolute right-2 top-2 rounded-md border border-slate-300 bg-white/80 px-2 py-1 text-[11px] font-medium text-slate-700 shadow-sm backdrop-blur transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-900"
       >
-        Kopyala
+        {status === "copied"
+          ? "Kopyalandı"
+          : status === "failed"
+            ? "Kopyalanamadı"
+            : "Kopyala"}
       </button>
     </div>
   );
